@@ -374,7 +374,7 @@ if ($proc.HasExited) {
 }
 
 for ($i = 1; $i -le 3; $i++) {
-    $out = & curl.exe -x "socks5://127.0.0.1:1080" -s --max-time 15 "https://api.ipify.org" 2>$null
+    $out = & curl.exe -x "socks5://127.0.0.1:1080" -s --max-time 15 "https://api.ip.sb/ip" 2>$null
     if ($LASTEXITCODE -eq 0 -and $out) {
         Write-Host "[INFO] 代理可用, 出口 IP: $out"
         Write-EnvLine "IS_PROXY=true"
