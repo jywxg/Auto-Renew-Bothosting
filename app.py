@@ -387,6 +387,26 @@ def close_ad_vignette(sb) -> bool:
     return _close_ad_in_iframes(sb)
 
 
+def dismiss_ad_vignette(sb, tries=3) -> bool:
+    """关闭广告插页 (google_vignette / AdSense overlay)。返回关闭后是否已无广告。"""
+    for _ in range(tries):
+        try:
+            if not is_ad_vignette(sb):
+                return True
+        except Exception:
+            pass
+        try:
+            if close_ad_vignette(sb):
+                print("🖼️ 已点击广告插页 Close")
+        except Exception as e:
+            print(f"⚠️ 关闭广告插页出错: {e}")
+        sb.sleep(2)
+    try:
+        return not is_ad_vignette(sb)
+    except Exception:
+        return False
+
+
 def wait_turnstile_present(sb, timeout=12, interval=1.0) -> bool:
     """Turnstile 脚本异步渲染, 轮询等待组件出现。"""
     deadline = time.time() + timeout
@@ -561,6 +581,21 @@ def solve_turnstile(sb, timeout=120, tag="Turnstile", first_wait=FIRST_WAIT,
         if turnstile_token(sb):
             print(f"✅ {tag}已通过(已获取 token)")
             return True
+        # 2026-12-25: 续期弹窗的 Turnstile 阶段会突然弹出广告插页(google_vignette/AdSense 浮层),
+        # 盖住验证框; 此时 present 变 False, 原逻辑只会干等。检测到就关掉, 回到弹窗继续。
+        try:
+            ad_up = is_ad_vignette(sb)
+        except Exception:
+            ad_up = False
+        if ad_up:
+            print("🖼️ 检测到广告插页 (google_vignette), 挡住 Turnstile, 尝试关闭...")
+            if dismiss_ad_vignette(sb):
+                print("✅ 广告插页已关闭, 重新处理 Turnstile")
+                next_click = time.time()
+            else:
+                print("⚠️ 广告插页未能关闭, 继续等待")
+            time.sleep(1)
+            continue
         if time.time() >= next_click:
             clicks += 1
             apply_timezone(sb)  # 时区覆盖可能在点击/重连后丢失, 每轮重设
@@ -656,7 +691,7 @@ def get_expiry_from_dom(sb) -> str:
             pass
     return None
 
-SCRIPT_VERSION = "2026-12-24-swiftshader-tz-v2"
+SCRIPT_VERSION = "2026-12-25-ad-vignette-in-turnstile"
 
 
 # 主流程
