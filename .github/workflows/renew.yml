@@ -2,7 +2,7 @@ name: Auto Renew Bot-hosting
 
 on:
   schedule:
-    - cron: '00 22 */2 * *' # 每天UTC 1点 (北京时间9点, 一般都会推迟),自行根据服务到期时间调整
+    - cron: '30 8 */2 * *' # 每 2 天 08:30 UTC（北京 16:30）: bot-hosting 续期冷却到 2026-12-31 08:26:50 UTC 才结束（到期 2027-01-03），之后每 48h 一次 → 奇数日 08:30 UTC 正好在冷却结束后
   workflow_dispatch:
 
 jobs:
