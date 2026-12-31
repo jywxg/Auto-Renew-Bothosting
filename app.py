@@ -162,7 +162,9 @@ if (!r || r.width === 0 || r.height === 0) return null;
 return [r.left, r.top, r.width, r.height];
 """
 
-CF_MARKERS = ("just a moment", "checking your browser", "verify you are human", "turnstile", "cf-chl-", "cloudflare")
+# 注意：bot-hosting 的登录/续期弹窗本身就带 Turnstile 控件（页面里本来就有 "turnstile" 字样和 challenges.cloudflare.com iframe），
+# 所以这里只认真正的 Cloudflare 拦截页（Just a moment / checking your browser / cf-chl- 等），不能拿 "turnstile"/"cloudflare" 当标记。
+CF_MARKERS = ("just a moment", "checking your browser", "verify you are human", "cf-chl-", "cf-browser-verification", "attention required")
 
 
 def _ts_token(sb) -> str:
@@ -408,41 +410,41 @@ def turnstile_token(sb) -> str:
 
 
 def _looks_like_cf(sb):
+    """是不是 Cloudflare 的拦截/挑战页（Just a moment…）。
+    只看标题 + 正文可见文本 + CF 挑战专用元素；普通页面里的 Turnstile 控件不算。"""
     try:
-        html = js(sb, "return ((document.title || '') + '\\n' + (document.documentElement ? document.documentElement.outerHTML : '')).toLowerCase();", "")
-        return any(m in (html or "") for m in CF_MARKERS)
+        r = js(sb, """
+          var t = ((document.title || '') + '\\n' + ((document.body && document.body.innerText) ? document.body.innerText.slice(0, 3000) : '')).toLowerCase();
+          var ms = ['just a moment', 'checking your browser', 'verify you are human', 'cf-chl-', 'cf-browser-verification', 'attention required'];
+          for (var i = 0; i < ms.length; i++) { if (t.indexOf(ms[i]) >= 0) return true; }
+          return !!(document.querySelector('#challenge-running, #challenge-stage, #cf-challenge-running, .cf-browser-verification, #challenge-form'));
+        """, False)
+        return bool(r)
     except Exception:
         return False
 
 
 def _cf_clear(sb):
-    """CF 挑战是否已清除：无 challenges iframe、无 CF 文本标记；有 .cf-turnstile 容器则必须有 token。"""
-    if _has_cf_iframe(sb):
-        return False
-    if _looks_like_cf(sb):
-        return False
-    if not _ts_token(sb):
-        try:
-            if js(sb, "return !!document.querySelector('.cf-turnstile');", False):
-                return False
-        except Exception:
-            pass
-    return True
+    """CF 拦截页是否已通过：不再像 CF 挑战页即视为通过。"""
+    return not _looks_like_cf(sb)
 
 
 def wait_cf_challenge(sb, tag="page", timeout=None):
     """Cloudflare 拦截页（Just a moment / checking your browser）等待：
     自动等待 JS 挑战通过；期间出现 Turnstile 框会自动点（最多 3 次，间隔 10 秒）。"""
-    if not (_looks_like_cf(sb) or _has_cf_iframe(sb)):
+    if not _looks_like_cf(sb):
         return True
     if timeout is None:
         timeout = int(os.environ.get("TURNSTILE_WAIT_SECONDS", "45"))
-    print(f"🛡️ [{tag}] 检测到 Cloudflare 挑战页，等待自动通过...")
+    print(f"🛡️ [{tag}] 检测到 Cloudflare 拦截页，等待自动通过...")
     end = time.time() + timeout
     clicks = 0
     last_click_at = 0.0
     while time.time() < end:
         time.sleep(1)
+        if not _looks_like_cf(sb):
+            print(f"✅ [{tag}] Cloudflare 挑战已通过/消失")
+            return True
         rect = _find_turnstile_rect(sb)
         token_ok = bool(_ts_token(sb))
         need_click = rect and (clicks == 0 or (not token_ok and time.time() - last_click_at >= 10))
@@ -450,10 +452,9 @@ def wait_cf_challenge(sb, tag="page", timeout=None):
             _click_turnstile(sb, rect, tier=clicks)
             clicks += 1
             last_click_at = time.time()
-            continue
-        if _cf_clear(sb):
-            print(f"✅ [{tag}] Cloudflare 挑战已通过/消失")
-            return True
+    if not _looks_like_cf(sb):
+        print(f"✅ [{tag}] Cloudflare 挑战已通过/消失")
+        return True
     print(f"❌ [{tag}] Cloudflare 挑战在 {timeout}s 内未完成")
     return False
 
